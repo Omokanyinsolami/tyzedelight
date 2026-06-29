@@ -712,6 +712,14 @@ th {
   background: linear-gradient(90deg, #b55d36 0%, #dd9a70 100%);
 }
 
+.insight-bar-fill.profit {
+  background: linear-gradient(90deg, #2f6e55 0%, #64ab89 100%);
+}
+
+.insight-bar-fill.profit.negative {
+  background: linear-gradient(90deg, #8f2d2d 0%, #c85f5f 100%);
+}
+
 .insight-bar-fill.expenses {
   background: linear-gradient(90deg, #8f2d2d 0%, #d26c6c 100%);
 }
