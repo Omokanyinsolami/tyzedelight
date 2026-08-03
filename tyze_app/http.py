@@ -162,6 +162,10 @@ def build_handler(
                     product_id = self._extract_resource_id(path)
                     self._send_json(self.repo.delete_product(product_id))
                     return
+                if path.startswith("/api/expenses/"):
+                    expense_id = self._extract_resource_id(path)
+                    self._send_json(self.repo.delete_expense(expense_id))
+                    return
                 self._send_json({"error": "Route not found."}, status=HTTPStatus.NOT_FOUND)
             except LookupError as exc:
                 self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)

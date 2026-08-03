@@ -811,6 +811,32 @@ class Repository:
             )
         return expense
 
+    def delete_expense(self, expense_id: int) -> dict[str, Any]:
+        query = f"""
+            DELETE FROM {self._table('expenses')}
+            WHERE id = %s
+            RETURNING
+                id,
+                expense_date,
+                expense_category,
+                product_id,
+                description,
+                quantity,
+                uom,
+                amount,
+                created_at
+        """
+        with self.connect() as connection:
+            expense = self._fetchone(connection, query, (expense_id,), required=False)
+            if expense is None:
+                raise LookupError("Expense not found.")
+            expense["product_name"] = (
+                self._fetch_product_name(connection, int(expense["product_id"]))
+                if expense["product_id"]
+                else None
+            )
+        return expense
+
     def list_account_snapshots(self) -> list[dict[str, Any]]:
         snapshot_query = f"""
             SELECT

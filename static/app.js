@@ -913,11 +913,20 @@ function renderExpensesTable() {
               <td>${escapeHtml(expense.description || "-")}</td>
               <td>${escapeHtml(expense.quantity || "-")} ${escapeHtml(expense.uom || "")}</td>
               <td>${formatMoney(expense.amount)}</td>
+              <td>
+                <button class="danger-button compact-button delete-expense-button" data-expense-id="${expense.id}" type="button">Delete</button>
+              </td>
             </tr>
           `
         )
         .join("")
-    : renderEmptyTableRow(6, "No expenses match the current filters.");
+    : renderEmptyTableRow(7, "No expenses match the current filters.");
+
+  body.querySelectorAll(".delete-expense-button").forEach((button) => {
+    button.addEventListener("click", async () => {
+      await deleteExpense(Number(button.dataset.expenseId));
+    });
+  });
 
   renderPagination("expenses", "expenses-pagination", filteredExpenses.length, paginated);
 }
@@ -1276,6 +1285,28 @@ async function deleteProduct(productId) {
     }
     await refreshAllData();
     showToast("Product deleted.");
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+async function deleteExpense(expenseId) {
+  const expense = state.expenses.find((entry) => entry.id === expenseId);
+  if (!expense) {
+    showToast("Expense not found.", true);
+    return;
+  }
+  const confirmed = window.confirm(
+    `Delete ${expense.expense_category} expense for ${formatMoney(expense.amount)}? This cannot be undone.`
+  );
+  if (!confirmed) {
+    return;
+  }
+
+  try {
+    await api(`/api/expenses/${expenseId}`, { method: "DELETE" });
+    await refreshAllData();
+    showToast("Expense deleted.");
   } catch (error) {
     showToast(error.message, true);
   }
