@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -82,6 +83,46 @@ class RepositoryTests(unittest.TestCase):
             dashboard["total_sales"] - dashboard["total_paid"],
             dashboard["total_outstanding"],
         )
+
+    def test_payments_cannot_exceed_order_balance(self) -> None:
+        order = self.repository.create_order({
+            "customer_id": self.customer["id"], "order_date": "2026-03-15",
+            "items": [{"product_id": self.product["id"], "quantity": 1}],
+        })
+        payment = {"amount": 8, "payment_date": "2026-03-19"}
+        self.repository.add_payment(order["id"], payment)
+        with self.assertRaisesRegex(ValueError, "outstanding balance"):
+            self.repository.add_payment(order["id"], {**payment, "amount": 13})
+        self.repository.add_payment(order["id"], {**payment, "amount": 12})
+        with self.assertRaisesRegex(ValueError, "outstanding balance"):
+            self.repository.add_payment(order["id"], {**payment, "amount": 12})
+        result = self.repository.get_order(order["id"])
+        self.assertEqual(result["amount_paid"], 20)
+        self.assertEqual(len(result["payments"]), 2)
+
+    def test_simultaneous_full_payments_record_only_once(self) -> None:
+        order = self.repository.create_order({
+            "customer_id": self.customer["id"], "order_date": "2026-03-15",
+            "items": [{"product_id": self.product["id"], "quantity": 1}],
+        })
+        def submit():
+            try:
+                self.repository.add_payment(order["id"], {"amount": 20, "payment_date": "2026-03-19"})
+                return "recorded"
+            except ValueError:
+                return "rejected"
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: submit(), range(2)))
+        self.assertCountEqual(results, ["recorded", "rejected"])
+        self.assertEqual(len(self.repository.get_order(order["id"])["payments"]), 1)
+
+    def test_initial_payment_cannot_exceed_order_total(self) -> None:
+        with self.assertRaisesRegex(ValueError, "outstanding balance"):
+            self.repository.create_order({
+                "customer_id": self.customer["id"], "order_date": "2026-03-15",
+                "initial_payment": 21,
+                "items": [{"product_id": self.product["id"], "quantity": 1}],
+            })
 
     def test_ambiguous_slash_dates_are_parsed_month_first(self) -> None:
         self.assertEqual(to_date_value("1/12/2026"), date(2026, 1, 12))

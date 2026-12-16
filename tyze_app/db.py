@@ -627,6 +627,8 @@ class Repository:
         notes = str(payload.get("notes", "")).strip() or None
         source = str(payload.get("source", "app")).strip() or "app"
         initial_payment = float(coerce_number(payload.get("initial_payment"), 0.0) or 0.0)
+        if initial_payment < 0:
+            raise ValueError("Initial payment cannot be negative.")
         payment_method = str(payload.get("payment_method", "cash")).strip() or "cash"
         payment_date = to_date_value(payload.get("payment_date") or order_date)
 
@@ -650,6 +652,7 @@ class Repository:
             for item in items:
                 self._insert_order_item(connection, order_id, item)
             if initial_payment > 0:
+                self._validate_order_payment_balance(connection, order_id, initial_payment)
                 self._insert_payment(
                     connection,
                     order_id=order_id,
@@ -701,7 +704,7 @@ class Repository:
         with self.connect() as connection:
             if "customer_id" in payload and not self._record_exists(connection, "customers", int(payload.get("customer_id", 0))):
                 raise ValueError("Customer does not exist.")
-            if not self._record_exists(connection, "orders", order_id):
+            if not self._fetchone(connection, f"SELECT id FROM {self._table('orders')} WHERE id = %s FOR UPDATE", (order_id,), required=False):
                 raise LookupError("Order not found.")
             if updates:
                 query = f"""
@@ -721,6 +724,7 @@ class Repository:
                     )
                 for item in items:
                     self._insert_order_item(connection, order_id, item)
+                self._validate_order_payment_balance(connection, order_id, 0)
                 self._refresh_order_payment_status(connection, order_id)
         return self.get_order(order_id)
 
@@ -732,8 +736,9 @@ class Repository:
         method = str(payload.get("method", "cash")).strip() or "cash"
         notes = str(payload.get("notes", "")).strip() or None
         with self.connect() as connection:
-            if not self._record_exists(connection, "orders", order_id):
+            if not self._fetchone(connection, f"SELECT id FROM {self._table('orders')} WHERE id = %s FOR UPDATE", (order_id,), required=False):
                 raise LookupError("Order not found.")
+            self._validate_order_payment_balance(connection, order_id, amount)
             self._insert_payment(
                 connection,
                 order_id=order_id,
@@ -1463,6 +1468,20 @@ class Repository:
                     str(payload.get("notes", "")).strip() or None,
                 ),
             )
+
+    def _validate_order_payment_balance(self, connection, order_id: int, additional_payment: float) -> None:
+        totals = self._fetchone(
+            connection,
+            f"""
+                SELECT
+                    (SELECT COALESCE(SUM(line_total), 0) FROM {self._table('order_items')} WHERE order_id = %s) AS order_total,
+                    (SELECT COALESCE(SUM(amount), 0) FROM {self._table('payments')} WHERE order_id = %s) AS amount_paid
+            """,
+            (order_id, order_id),
+        )
+        balance = round(float(totals['order_total']) - float(totals['amount_paid']), 2)
+        if round(additional_payment, 2) > balance:
+            raise ValueError(f"Payment exceeds the outstanding balance of {max(balance, 0):.2f}.")
 
     def _refresh_order_payment_status(self, connection, order_id: int) -> None:
         total_row = self._fetchone(
